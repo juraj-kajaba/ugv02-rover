@@ -1,0 +1,3 @@
+# install on esp32 device. Other libraries are copied from lib directory
+# to lib directory on device
+mpremote connect /dev/ttyProg mip install ssd1306

@@ -1,0 +1,8 @@
+# .gitignore
+__pycache__/
+*.pyc
+.DS_Store
+# If you use a virtual environment for mpremote
+venv/
+.env
+firmware/
