@@ -5,7 +5,7 @@ from encoder import Encoder
 
 # Inicializácia (použi svoje reálne piny)
 # pin_a=26, pin_b=27 sú bežné pre UGV02
-enc = Encoder(pin_a=35, pin_b=34)
+enc = Encoder(pin_a=27, pin_b=16)
 
 def run_test():
     print("--- TEST ENKODÉRA SPUSTENÝ ---")

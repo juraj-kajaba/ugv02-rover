@@ -1,6 +1,4 @@
-
 import time
-import uasyncio as asyncio
 from machine import I2C, Pin
 from display import DisplayManager
 from power_manager import PowerManager
@@ -9,253 +7,137 @@ from encoder import Encoder
 from pid import PIDController
 
 # --- CONFIGURATION CONSTANTS ---
-I2C_ID = 0
-SCL_PIN = 33
-SDA_PIN = 32
-SCL_FREQ = 400000   
-DISPLAY_REFRESH = 1  # refresh display every 1 second
+LOOP_FREQ = 100            # High-speed PID target (10ms interval)
+I2C_ID, SCL_PIN, SDA_PIN = 0, 33, 32
+SCL_FREQ = 400000
 
+# Motor and Encoder Pins (as per your UGV02 setup)
+L_PWM, L_IN1, L_IN2 = 25, 21, 17
+R_PWM, R_IN1, R_IN2 = 26, 22, 23
+L_ENC_A, L_ENC_B = 35, 34
+R_ENC_A, R_ENC_B = 27, 16
 
-#define PWMA 25         // Motor A PWM control  
-#define AIN2 17         // Motor A input 2     
-#define AIN1 21         // Motor A input 1     
-#define BIN1 22         // Motor B input 1       
-#define BIN2 23         // Motor B input 2       
-#define PWMB 26         // Motor B PWM control  
+# PID gains: Ki is relatively high to overcome friction at 0.6 m/s
+TARGET_SPEED = 0.6         # m/s target -> 0.8 is too much for right motor MAX speed can be 0.6 but maybe 0.65 for both
+KP = 25.0
+KI = 90.0
+KD = 0.0
+MAX_PWM = 100
 
-#define AENCA 35        // Encoder A input      
-#define AENCB 34
-
-#define BENCB 16        // Encoder B input     
-#define BENCA 27
-
-# --- MOTOR CONFIGURATION ---
-LEFT_MOTOR_PWM = 25
-LEFT_MOTOR_DIR_A = 21
-LEFT_MOTOR_DIR_B = 17
-
-RIGHT_MOTOR_PWM = 26
-RIGHT_MOTOR_DIR_A = 22
-RIGHT_MOTOR_DIR_B = 23
-
-# --- ENCODER CONFIGURATION ---
-LEFT_ENCODER_A = 35
-LEFT_ENCODER_B = 34
-RIGHT_ENCODER_A = 27
-RIGHT_ENCODER_B = 16
-
-# --- PID CONFIGURATION ---
-KP = 25.0           # Proportional gain
-KI = 90.0         # Integral gain
-KD = 0            # Derivative gain
-WINDUP_LIMITS = 100 # Integral windup limits (100% of max PWM)
-
+# --- GLOBAL STATE ---
+debug_loop_counter = 0
 
 # --- INITIALIZATION ---
-# Create the SHARED I2C instance using constants
 i2c = I2C(I2C_ID, scl=Pin(SCL_PIN), sda=Pin(SDA_PIN), freq=SCL_FREQ)
-
-pm = PowerManager(i2c)    
-
+pm = PowerManager(i2c)
 display = DisplayManager(i2c, oled_addr=0x3c, power_manager=pm)
 
-# Initialize the motor instance
-motor_left = MotorController(LEFT_MOTOR_PWM, LEFT_MOTOR_DIR_A, LEFT_MOTOR_DIR_B)
-motor_right = MotorController(RIGHT_MOTOR_PWM, RIGHT_MOTOR_DIR_A, RIGHT_MOTOR_DIR_B)
-enc_left = Encoder(LEFT_ENCODER_A, LEFT_ENCODER_B)
-enc_right = Encoder(RIGHT_ENCODER_A, RIGHT_ENCODER_B)
-
-pidLeft = PIDController(kp=KP, ki=KI, kd=KD, max_out=WINDUP_LIMITS)
-pidRight = PIDController(kp=KP, ki=KI, kd=KD, max_out=WINDUP_LIMITS)
-
-pidLeft.setpoint = 0.8  # Target speed in m/s
-pidRight.setpoint = 0.8 # Target speed in m/s
-
-# --- ASYNC TASKS ---
-async def update_display_task():
-    """Updates the OLED screen at a fixed interval of 1 second."""
-    while True:
-        # Update line content before drawing
-        display.line1 = "MODE: ASYNC"
-        display.line2 = f"UPTIME: {time.ticks_ms() // 1000}s"
-        display.line3 = "SYSTEM: ONLINE"
-        
-        # Trigger the physical draw to OLED
-        display.oledUpdate()
-        
-        # Yield control to the scheduler for 1000ms
-        await asyncio.sleep(DISPLAY_REFRESH)
+motor_l = MotorController(L_PWM, L_IN1, L_IN2)
+motor_r = MotorController(R_PWM, R_IN1, R_IN2)
+enc_l = Encoder(L_ENC_A, L_ENC_B)
+enc_r = Encoder(R_ENC_A, R_ENC_B)
 
 
-async def monitor_power_task():
-    """Continuously monitors battery health in the background."""
-    while True:        
-        if pm.is_critical:
-            # Low battery threshold for 3S Li-ion
-            print(f"CRITICAL WARNING: Low Battery at {pm.bus_voltage:.2f}V")
-        
-        # Power monitoring happens every 500ms
-        await asyncio.sleep(0.5)
+pid_l = PIDController(kp=KP, ki=KI, kd=KD, max_out=MAX_PWM)
+pid_r = PIDController(kp=KP, ki=KI, kd=KD, max_out=MAX_PWM)
+pid_l.setpoint = TARGET_SPEED
+pid_r.setpoint = TARGET_SPEED
 
+# --- COMPONENT METHODS ---
 
-async def motor_control_loop(id, motor, encoder, pid, loop_freq=50):
-    """Main speed regulation loop running at 50Hz"""
-    print("PID controller active.")
-    last_time = time.ticks_us()
-
-    # Calculate interval in milliseconds
-    interval_ms = int(1000 / loop_freq)
-
-    counterRun = 0 # counter the number of loops for debug output
-    a  = ""  # string to accumulate debug info
-
-    while True:
-        # 1. Delta time calculation
-        now = time.ticks_us()
-        dt = time.ticks_diff(now, last_time) / 1_000_000.0
-        last_time = now
-        
-        if dt <= 0:
-            await asyncio.sleep_ms(interval_ms)
-            continue
-            
-        # 2. Get current speed in m/s
-        actual_speed = encoder.get_speed()  
-        actual_pos = encoder.get_position()
-        
-        # 3. Calculate PID output
-        pwm_target = pid.calculate(actual_speed, dt)
-        
-        # 4. Apply to hardware
-        motor.set_power(pwm_target)
-
-        # Debug output every second
-        if counterRun % 50 == 0: # every second
-            print(f"{id} - | Target Speed: {pid.setpoint:.3f} m/s | Actual Speed: {actual_speed:.3f} m/s | PWM: {pwm_target:.1f}")
-        counterRun += 1
-
-        # if counterRun < 100:
-        #     a = a + f"{dt} | {id} | Target Speed: {pid.setpoint:.3f} m/s | Actual Speed: {actual_speed:.3f} m/s | Actual Position: {actual_pos} | PWM: {pwm_target:.1f}\n"
-        # elif counterRun == 100:
-        #     print(a)
-        #     motor.set_power(0)
-        #     # break
-
-        await asyncio.sleep_ms(interval_ms) # 50Hz interval
-
-
-async def motor_test_task():
-    """Asynchronous task to control a single motor in a loop."""
-    while True:
-        print("Motor: Moving Forward at 50% power")
-        motor_left.set_power(50)
-        motor_right.set_power(50)        
-        await asyncio.sleep(3) # Let it run for 3 seconds
-
-        print("Left Encoder Position:", enc_left.get_position())
-        print("Right Encoder Position:", enc_right.get_position())
-        enc_left.reset()
-        enc_right.reset()
-        
-        print("Motor: Stopping")
-        motor_left.stop()
-        motor_right.stop()                
-        await asyncio.sleep(2) # Stay stopped for 2 seconds
-        
-        print("Motor: Moving Backward at 75% power")
-        motor_left.set_power(-75)
-        motor_right.set_power(-75)
-        await asyncio.sleep(3) # Let it run for 3 seconds
-
-        print("Left Encoder Position:", enc_left.get_position())
-        print("Right Encoder Position:", enc_right.get_position())
-        enc_left.reset()
-        enc_right.reset()
-
-
-        print("Motor: Moving Forward at 100% power")
-        motor_left.set_power(100)
-        motor_right.set_power(100)
-        await asyncio.sleep(3) # Let it run for 3 seconds
-
-        print("Left Encoder Position:", enc_left.get_position())
-        print("Right Encoder Position:", enc_right.get_position())
-        enc_left.reset()
-        enc_right.reset()
-
-
-        print("Motor: Moving Backward at 100% power")
-        motor_left.set_power(-100)
-        motor_right.set_power(-100)
-        await asyncio.sleep(3) # Let it run for 3 seconds
-
-        print("Left Encoder Position:", enc_left.get_position())
-        print("Right Encoder Position:", enc_right.get_position())        
-        enc_left.reset()
-        enc_right.reset()
-
-        print("Motor: Stopping")
-        motor_left.stop()
-        motor_right.stop()
-        await asyncio.sleep(2)
-
-
-def clean_exit(reason="User Interrupt"):
-    """
-    Synchronous function to safely shut down hardware.
-    Called from 'finally' to ensure execution.
-    """
-    print(f"\n[CLEAN EXIT] Reason: {reason}")
+@micropython.native
+def perform_pid_update(dt):
+    """Handles encoder reading, PID calculation, and motor output with debug logs."""
+    global debug_loop_counter
     
-    # 1. Stop all physical movement immediately
+    # 1. Sense
+    speed_l = enc_l.get_speed()
+    speed_r = enc_r.get_speed()
+
+    puls_l = enc_l.get_position()
+    puls_r = enc_r.get_position()
+
+    
+    # 2. Think
+    pwm_l = pid_l.calculate(speed_l, dt)
+    pwm_r = pid_r.calculate(speed_r, dt)
+    
+
+    # 3. Act
+    motor_l.set_power(pwm_l)
+    motor_r.set_power(pwm_r)
+    
+    # 4. Debug: Print status every 1 second (100 cycles)
+    debug_loop_counter += 1
+    if debug_loop_counter >= 100:
+        print("PID | L: {:>5.2f}m/s PWM: {:>5.1f} pls: {:.0f} | R: {:>5.2f}m/s PWM: {:>5.1f} | dt: {:.4f} pls: {:.0f}"
+              .format(speed_l, pwm_l, puls_l, speed_r, pwm_r, dt, puls_r))
+        debug_loop_counter = 0
+
+def update_system_display():
+    """Updates OLED display - should be called at low frequency."""
+    display.line1 = "MODE: SYNC 100HZ"
+    display.line2 = "SPEED: {:.2f}m/s".format(TARGET_SPEED)
+    display.line3 = "BATT: {:.2f}V".format(pm.bus_voltage)
+    display.oledUpdate()
+
+def check_power_safety():
+    """Monitors battery voltage."""
+    if pm.is_critical:
+        print("SYSTEM WARNING: LOW BATTERY ({:.2f}V)".format(pm.bus_voltage))
+
+# --- MAIN SYNCHRONOUS EXECUTIVE ---
+
+def main():
+    # Setup precise timing
+    period_us = 1_000_000 // LOOP_FREQ
+    last_run = time.ticks_us()
+    next_run = last_run + period_us
+    
+    # Non-blocking task timers
+    last_display_ms = 0
+    last_power_ms = 0
+
+    print("UGV02 Initialized. Starting Main Loop at 100Hz...")
+
     try:
-        motor_left.stop()
-        motor_right.stop()
-    except:
-        pass # Prevent secondary errors during shutdown
+        while True:
+            now = time.ticks_us()
+            
+            # --- PRIMARY TASK: 100Hz PID CONTROL ---
+            if time.ticks_diff(now, next_run) >= 0:
+                dt = time.ticks_diff(now, last_run) / 1_000_000.0
+                last_run = now
+                
+                # Execute motor control logic
+                perform_pid_update(dt)
+                
+                # Increment next_run to maintain frequency even if a loop is slightly late
+                next_run = time.ticks_add(next_run, period_us)
 
+            # --- SECONDARY TASKS: Low-frequency housekeeping ---
+            curr_ms = time.ticks_ms()
 
-    # 2. Clear the display
-    try:
-        display.oled.fill(0)
-        display.oled.show()
-    except:
-        print("Could not update OLED during exit.")
+            # Battery check every 500ms
+            if time.ticks_diff(curr_ms, last_power_ms) > 500:
+                check_power_safety()
+                last_power_ms = curr_ms
 
+            # Display update every 1000ms
+            if time.ticks_diff(curr_ms, last_display_ms) > 1000:
+                update_system_display()
+                last_display_ms = curr_ms
 
+            # Micro-sleep to prevent the REPL from freezing and save power
+            time.sleep_us(100)
 
-# --- MAIN ENTRY POINT ---
-
-async def main():
-    """The main coordinator that runs all tasks concurrently."""
-
-# --- SAFETY FIRST ---
-    # In case the previous run crashed, stop motors immediately
-    motor_left.stop() 
-    motor_right.stop()
-    print("Safety check: Motors stopped.")
-
-    try:
-        print("Initializing UGV02 Async Engine...")
-        
-        # Run all tasks simultaneously using gather
-        await asyncio.gather(
-            update_display_task(),
-            monitor_power_task(),
-            # motor_control_loop("Left", motor_left, enc_left, pidLeft, loop_freq=50),
-            motor_control_loop("Right", motor_right, enc_right, pidRight, loop_freq=50)
-            # motor_test_task()
-        )
-    except asyncio.CancelledError:
-            # This is triggered when the loop is being stopped
-            print("Tasks cancelled")     
-         
-if __name__ == "__main__":
-    try:
-        # Entry point for the uasyncio event loop
-        asyncio.run(main())
     except KeyboardInterrupt:
-        print("Process interrupted by user.")
+        print("\n[STOP] User interrupt received.")
     finally:
-        # This will ALWAYS run
-        clean_exit("Shutdown")
+        # Final safety cleanup
+        motor_l.stop()
+        motor_r.stop()
+        print("Motors stopped. Safe exit.")
+
+if __name__ == "__main__":
+    main()
