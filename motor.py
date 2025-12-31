@@ -56,7 +56,7 @@ from machine import Pin, PWM
 # int channel_B = 6;
 
 MAX_PWM = 511 #255 # use 1023 (10-bits) for max resolution. For development is better lower speed
-MIN_PWM = MAX_PWM // 4  # 63 (1/4 of max)
+MIN_PWM = 0 # Minimum PWM to overcome motor deadzone
 PWM_FREQ = 20000  # 20kHz PWM frequency for motor control. Can be used i.e. 50000 for higher freq.
 
 

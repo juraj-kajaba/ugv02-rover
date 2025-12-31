@@ -1,0 +1,15 @@
+double plusesRate = 3.14159265359 * WHEEL_D / ONE_CIRCLE_PLUSES; # vzdialenost, ktoru prejde za jeden pulz\
+
+  unsigned long currentTime = micros();
+  long encoderPulsesA = encoderA.getCount();
+  if (!SET_MOTOR_DIR) {
+    speedGetA = (plusesRate * (encoderPulsesA - lastEncoderA)) / ((double)(currentTime - lastLeftSpdTime) / 1000000);
+    en_odom_l = ((float)encoderPulsesA / ONE_CIRCLE_PLUSES) * WHEEL_D * 3.14159265359;
+  } else {
+    speedGetA = (plusesRate * (lastEncoderA - encoderPulsesA)) / ((double)(currentTime - lastLeftSpdTime) / 1000000);
+    en_odom_l = - ((float)encoderPulsesA / ONE_CIRCLE_PLUSES) * WHEEL_D * 3.14159265359;
+  }
+  lastEncoderA = encoderPulsesA;
+  lastLeftSpdTime = currentTime;
+
+  vzdialenost za cas
