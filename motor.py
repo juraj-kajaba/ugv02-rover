@@ -60,7 +60,7 @@ MIN_PWM = 0 # Minimum PWM to overcome motor deadzone
 PWM_FREQ = 20000  # 20kHz PWM frequency for motor control. Can be used i.e. 50000 for higher freq.
 
 
-class MotorController:
+class Motor:
     def __init__(self, pwm_pin, dir_pin_a, dir_pin_b, freq=PWM_FREQ):
         # Initialize PWM
         self.pwm = PWM(Pin(pwm_pin))
