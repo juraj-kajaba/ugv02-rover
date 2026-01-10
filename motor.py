@@ -57,7 +57,7 @@ from machine import Pin, PWM
 
 MAX_PWM = 511 #255 # use 1023 (10-bits) for max resolution. For development is better lower speed
 MIN_PWM = 0 # Minimum PWM to overcome motor deadzone
-PWM_FREQ = 20000  # 20kHz PWM frequency for motor control. Can be used i.e. 50000 for higher freq.
+PWM_FREQ = 50000  # 20kHz PWM frequency for motor control. Can be used i.e. 50000 for higher freq.
 
 
 class Motor:

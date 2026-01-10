@@ -45,13 +45,13 @@ class PowerManager:
         return voltage < self.min_voltage
 
 # Example usage
-# if __name__ == "__main__":
-#     import time
-#     from machine import I2C, Pin
+if __name__ == "__main__":
+    import time
+    from machine import I2C, Pin
     
-#     i2c = I2C(0, scl=Pin(33), sda=Pin(32))
-#     pm = PowerManager(i2c)
+    i2c = I2C(0, scl=Pin(33), sda=Pin(32))
+    pm = PowerManager(i2c)
     
-#     while True:
-#         print("{:.0f} mA  {:.2f} V {:.0f}%".format(pm.current, pm.bus_voltage, pm.percentage))
-#         time.sleep(1)
+    while True:
+        print("{:.0f} mA  {:.2f} V {:.0f}%".format(pm.current, pm.bus_voltage, pm.percentage))
+        time.sleep(1)

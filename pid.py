@@ -9,22 +9,42 @@ class PIDController:
         self.integral = 0.0
         self.last_error = 0.0
         
+        # Monitoring variables (Read-only from outside)
+        self.p_out = 0.0
+        self.i_out = 0.0
+        self.d_out = 0.0
+        self.error = 0.0
+        
+    def reset(self):
+        """Resets the internal state of the controller."""
+        self.integral = 0.0
+        self.last_error = 0.0
+        self.p_out = 0.0
+        self.i_out = 0.0
+        self.d_out = 0.0
+        self.error = 0.0
+
     def calculate(self, current_val, dt):
-        error = self.setpoint - current_val
+        self.error = self.setpoint - current_val
         
-        # Proportional term
-        p_term = self.kp * error
+        # 1. Proportional term
+        self.p_out = self.kp * self.error
         
-        # Integral term with Anti-Windup
-        self.integral += error * dt
-        i_term = self.ki * self.integral
-        i_term = max(min(i_term, self.max_out), -self.max_out)
+        # 2. Integral term with Anti-Windup
+        self.integral += self.error * dt
+        self.i_out = self.ki * self.integral
+        self.i_out = max(min(self.i_out, self.max_out), -self.max_out)
         
-        # Derivative term
-        d_term = self.kd * (error - self.last_error) / dt if dt > 0 else 0
+        # 3. Derivative term
+        if dt > 0:
+            self.d_out = self.kd * (self.error - self.last_error) / dt
+        else:
+            self.d_out = 0
+            
+        self.last_error = self.error
         
-        self.last_error = error
+        # Final output calculation
+        output = self.p_out + self.i_out + self.d_out
         
-        # Final output limited to PWM range
-        output = p_term + i_term + d_term
+        # Clamp final output to PWM range
         return max(min(output, self.max_out), -self.max_out)

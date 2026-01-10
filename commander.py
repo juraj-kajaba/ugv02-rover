@@ -10,8 +10,8 @@ class Commander:
         self.poller.register(sys.stdin, uselect.POLLIN)
         
         # Private internal state
-        self._l_speed = 0.0
-        self._r_speed = 0.0
+        self._l_speed = 0
+        self._r_speed = 0
         self._buffer = ""
 
     @property
